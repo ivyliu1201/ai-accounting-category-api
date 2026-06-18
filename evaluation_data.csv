@@ -1,0 +1,64 @@
+text,expected_type,expected_category
+昨天在麥當勞買早餐,expense,飲食
+午餐買便當,expense,飲食
+晚上喝咖啡,expense,飲食
+搭捷運去公司,expense,交通
+繳停車月租,expense,交通
+今天加油,expense,交通
+買衛生紙和洗衣精,expense,日用品
+補洗碗精,expense,日用品
+Netflix 訂閱,expense,娛樂
+週末看電影,expense,娛樂
+跟朋友聚會花,expense,娛樂
+買線上課程,expense,學習
+報名證照考試,expense,學習
+ChatGPT Plus 扣款,expense,工具
+Google Workspace 月費,expense,工具
+買 ETF,expense,投資
+投資軟體訂閱,expense,投資
+飯店房費,expense,住宿
+Airbnb 訂房,expense,住宿
+景點門票,expense,旅遊
+買伴手禮,expense,旅遊
+繳手機費,expense,繳費
+房租自動扣款,expense,繳費
+海外旅平險,expense,保險
+保險續保扣款,expense,保險
+去診所看感冒,expense,醫療
+買眼藥水,expense,醫療
+剪頭髮,expense,美容
+買保養品,expense,美容
+買寶寶尿布,expense,育兒
+收到托嬰費帳單,expense,育兒
+幫貓買飼料,expense,寵物
+今天帶狗去看獸醫,expense,寵物
+買書桌,expense,家居
+換床墊,expense,家居
+買外套,expense,治裝費
+買鞋子,expense,治裝費
+公司薪轉入帳,income,薪資
+今天收到薪水,income,薪資
+加班費入帳,income,薪資
+收到年終獎金,income,獎金
+績效獎金入帳,income,獎金
+中秋獎金,income,獎金
+ETF 配息,income,投資收入
+銀行利息入帳,income,投資收入
+台股股利,income,投資收入
+接案款項入帳,income,副業收入
+講師費入帳,income,副業收入
+平台收入匯款,income,副業收入
+信用卡退款,income,退款
+押金退回,income,退款
+收到退貨退款,income,退款
+育兒補助入帳,income,補助
+租金補貼,income,補助
+政府津貼入帳,income,補助
+收到紅包,income,其他收入
+朋友還錢,income,其他收入
+二手拍賣收入,income,其他收入
+昨天吃飯300,expense,飲食
+今天搭車50,expense,交通
+昨天打球300,expense,運動
+昨天運動300,expense,運動
+中獎100,income,其他收入

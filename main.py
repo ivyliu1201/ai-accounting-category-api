@@ -13,7 +13,7 @@ from pydantic import BaseModel
 import torch
 import torch.nn as nn
 
-from train import REVIEW_THRESHOLD, combine_label, format_prediction, normalize_text, text_to_vector
+from train import REVIEW_THRESHOLD, combine_label, find_embedding_neighbors, format_prediction, normalize_text, text_to_vector
 
 
 # 建立 FastAPI 應用程式
@@ -40,6 +40,9 @@ word_to_id = checkpoint["word_to_id"]    # 詞 → 數字位置 的對照表
 label_names = checkpoint["label_names"]  # 訓練時建立的分類名稱清單
 id_to_label = checkpoint["id_to_label"]  # 數字 → 分類名稱 的對照表
 review_threshold = checkpoint.get("feature_config", {}).get("review_threshold", REVIEW_THRESHOLD)
+embedding_index = checkpoint.get("embedding_index")
+EMBEDDING_OVERRIDE_MIN_SCORE = 0.55
+EMBEDDING_OVERRIDE_MARGIN = 0.08
 
 
 # 定義模型結構
@@ -291,6 +294,75 @@ def build_model_prediction(req):
     return result
 
 
+def build_embedding_prediction(text):
+    neighbors = find_embedding_neighbors(text, embedding_index, limit=5)
+    if not neighbors:
+        return None
+
+    score_by_label = {}
+    best_neighbor_by_label = {}
+    for neighbor in neighbors:
+        label = neighbor["label"]
+        score_by_label[label] = score_by_label.get(label, 0.0) + neighbor["similarity"]
+        if label not in best_neighbor_by_label or neighbor["similarity"] > best_neighbor_by_label[label]["similarity"]:
+            best_neighbor_by_label[label] = neighbor
+
+    ranked_labels = sorted(score_by_label.items(), key=lambda item: item[1], reverse=True)
+    if not ranked_labels:
+        return None
+
+    top_label, top_score = ranked_labels[0]
+    second_score = ranked_labels[1][1] if len(ranked_labels) > 1 else 0.0
+    if top_score < EMBEDDING_OVERRIDE_MIN_SCORE or top_score - second_score < EMBEDDING_OVERRIDE_MARGIN:
+        return None
+
+    transaction_type, category = top_label.split("::", 1)
+    return {
+        "type": transaction_type,
+        "category": category,
+        "label": top_label,
+        "confidence": min(1.0, top_score),
+        "neighbors": neighbors,
+        "matched_text": best_neighbor_by_label[top_label]["text"],
+        "score": top_score,
+    }
+
+
+def apply_embedding_prediction(model_result, embedding_result):
+    if not embedding_result:
+        return model_result
+
+    if embedding_result["label"] == model_result["label"]:
+        confidence = max(float(model_result["confidence"]), float(embedding_result["confidence"]))
+        return {
+            **model_result,
+            "confidence": round(confidence, 4),
+            "needs_review": confidence < review_threshold,
+            "source": "model_embedding",
+            "embedding_label": embedding_result["label"],
+            "embedding_confidence": round(float(embedding_result["confidence"]), 4),
+            "embedding_matched_text": embedding_result["matched_text"],
+        }
+
+    if not model_result["needs_review"]:
+        return model_result
+
+    return {
+        **model_result,
+        "type": embedding_result["type"],
+        "category": embedding_result["category"],
+        "label": embedding_result["label"],
+        "confidence": round(float(embedding_result["confidence"]), 4),
+        "needs_review": False,
+        "source": "embedding",
+        "model_type": model_result["type"],
+        "model_category": model_result["category"],
+        "model_label": model_result["label"],
+        "model_confidence": model_result["confidence"],
+        "embedding_matched_text": embedding_result["matched_text"],
+    }
+
+
 def apply_user_preference(model_result, user_id, preference):
     if not preference:
         return model_result
@@ -313,6 +385,7 @@ def apply_user_preference(model_result, user_id, preference):
 
 def predict_transaction(req, preference_path=USER_PREFERENCES_PATH):
     model_result = build_model_prediction(req)
+    model_result = apply_embedding_prediction(model_result, build_embedding_prediction(req.text))
     preference = find_user_preference(req.user_id, req.text, preference_path)
 
     return apply_user_preference(model_result, req.user_id, preference)

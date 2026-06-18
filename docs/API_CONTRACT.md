@@ -10,11 +10,18 @@ For local development:
 http://127.0.0.1:8000
 ```
 
-Production or deployed URLs should be configured by the accounting app environment.
+Production or deployed URLs should be configured by the accounting app environment. For production, the accounting Worker should point `AI_CATEGORY_SERVICE_URL` to the deployed Cloud Run URL. It must not point to `localhost` or `127.0.0.1` outside local development.
 
 ## Current Training Boundary
 
 This API does not perform online global training. The global model is trained from `training_data.csv`, evaluated with `evaluation_data.csv`, and exported to `transaction_classifier.pth`.
+
+The exported checkpoint contains both:
+
+- A PyTorch classifier trained from full text, word, keyword, and 2-4 character n-gram features.
+- A sparse embedding index built from the same training rows for similarity-based generalization.
+
+Prediction first runs the classifier. If the classifier is low confidence, the API may use the sparse embedding nearest training rows to choose a more reliable category. If classifier and embedding agree, the API may raise confidence. Amounts and relative date words are ignored by the embedding index so transaction amounts do not drive category similarity.
 
 The accounting Worker stores quick-add correction candidates in Supabase `ai_quick_add_feedback` only after the accounting transaction has been created successfully. Failed accounting inserts must not be sent to this API as feedback or training data.
 
@@ -25,6 +32,8 @@ Before adding Worker feedback to global training data, filter for high-quality r
 - Prefer clear `corrected` rows where the final type/category differs from the model result and matches the user's intended accounting category.
 - Keep `accepted` rows only when they improve coverage for common wording.
 - Re-run `python train.py` and `python evaluate.py` before deployment.
+- Deployment evaluation should have `errors=0` and `low_confidence=0`.
+- Deploy only the checkpoint produced from the latest committed `training_data.csv`; stale `transaction_classifier.pth` files should not be promoted.
 
 ## Predict Transaction Category
 
@@ -73,8 +82,19 @@ POST /predict
 | `label` | string | Internal combined label in `{type}::{category}` format. |
 | `confidence` | number | Highest prediction score, rounded to 4 decimals. |
 | `needs_review` | boolean | `true` when the prediction is not confident enough for automatic use. |
-| `source` | string | `model` for the global classifier, or `user_preference` when a user-specific rule overrides the model. |
+| `source` | string | Prediction source. Expected values are `model`, `model_embedding`, `embedding`, or `user_preference`. |
 | `scores` | object | Score map for each combined label. |
+
+Optional embedding fields can appear when similarity evidence was used:
+
+| Field | Type | Description |
+|---|---|---|
+| `embedding_label` | string | Label suggested by the sparse embedding index when it agrees with the model. |
+| `embedding_confidence` | number | Similarity-derived confidence when available. |
+| `embedding_matched_text` | string | Closest training text that supported the embedding result. |
+| `model_type` | string | Original model type when embedding or user preference overrides the final result. |
+| `model_category` | string | Original model category when embedding or user preference overrides the final result. |
+| `model_label` | string | Original model label when embedding or user preference overrides the final result. |
 
 When `user_id` is provided and a matching user preference exists, the response uses the user's preferred category:
 
@@ -183,6 +203,8 @@ Current parser behavior:
 ```
 
 If an item is ambiguous or low confidence, the item will include `needs_review=true`.
+
+All JSON responses are UTF-8. Chinese fields such as `text`, `sourceText`, `itemText`, `category`, and `modelCategory` must be preserved end to end. Windows shell mojibake during manual tests is not expected in deployed HTTP responses.
 
 ## Supported Types
 

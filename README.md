@@ -21,6 +21,13 @@
 - `evaluation_data.csv`：部署前評估來源。
 - `transaction_classifier.pth`：訓練後模型檔。
 
+模型目前採 hybrid 分類流程：
+
+- 主要分類器：PyTorch 線性分類器，使用 full text、word、keyword 與 2-4 字元 n-gram 特徵。
+- 泛化輔助：`train.py` 會把訓練資料建立成 sparse embedding index，存進 `transaction_classifier.pth`。
+- 預測時若模型低信心，API 會用 embedding 找相似訓練樣本輔助判斷；若模型和 embedding 同意，會提高信心分數。
+- embedding 會忽略金額與相對日期詞，避免 `300`、`昨天` 這類非分類語意干擾。
+
 記帳軟體 Worker 會把成功新增後的 AI 快速新增差異寫入 Supabase `ai_quick_add_feedback`。該表目前是訓練候選資料，不會直接自動寫進本專案 CSV，也不會線上更新模型。進入全域模型前需先篩選，避免新增失敗、測試資料或低品質修正污染模型。
 
 本次部署前已加入並重新訓練的重點案例包含：
@@ -29,6 +36,10 @@
 - `搭車` -> `expense,交通`
 - `打球`、`運動`、`昨天運動300` -> `expense,運動`
 - `中獎`、`中獎100` -> `income,其他收入`
+- `買貓`、`買兩隻貓`、`買兩隻貓的罐頭` -> `expense,寵物`
+- `今天吃拉麵`、`搭公車去上班`、`買設計軟體` 等跨類別泛化案例
+- 飲食擴充水果、買菜、薯條、大份/小份薯條等常見口語。
+- 原本較少的運動與收入類別已補強到至少 26 筆以上訓練資料。
 
 ## 新增或修改訓練資料
 
@@ -102,6 +113,15 @@ python evaluate.py
 
 輸出會包含整體正確率、各分類命中率、錯誤案例與低信心案例。
 
+目前部署前泛化評估集包含飲食、交通、日用品、娛樂、學習、工具、投資、住宿、旅遊、繳費、保險、醫療、美容、育兒、寵物、家居、治裝費、運動與收入類別。部署前目標是：
+
+```text
+errors=0
+low_confidence=0
+```
+
+目前評估集共 105 筆，覆蓋使用者常見口語，例如 `買香蕉`、`買蘋果`、`買哈密瓜`、`哈密瓜`、`市場買菜`、`大份薯條`、`小份薯條`、`麥當勞薯條`、`獎金`、`收到獎金`、`羽球場地費`、`健身房月費` 與多種收入入帳描述。
+
 部署前至少執行：
 
 ```powershell
@@ -111,6 +131,35 @@ python evaluate.py
 ```
 
 若 `evaluate.py` 出現錯誤案例或低信心案例，不要直接部署模型；先補訓練資料或調整分類邊界。
+
+## 部署
+
+本服務提供 `Dockerfile`，正式環境建議部署到 Cloud Run。部署前需先完成訓練與評估，確認 `transaction_classifier.pth` 是由最新 `training_data.csv` 產生：
+
+```powershell
+python -m unittest test_train.py
+python train.py
+python evaluate.py
+```
+
+本機可先用 Docker 驗證映像可啟動：
+
+```powershell
+docker build -t accounting-category-ai-api .
+docker run --rm -p 8080:8080 accounting-category-ai-api
+```
+
+Cloud Run 部署範例：
+
+```powershell
+gcloud run deploy accounting-category-ai-api --source . --region <region> --allow-unauthenticated
+```
+
+部署後，把 Cloud Run URL 設到記帳軟體 Worker 的 `AI_CATEGORY_SERVICE_URL`。Worker 正式環境不得指向 `localhost` 或 `127.0.0.1`。
+
+## 中文編碼
+
+API 本身使用 FastAPI JSON response，中文會以 UTF-8 傳輸。部署後不應出現本機 PowerShell pipe 造成的 `????` 或 mojibake。若在 Windows terminal 用 `python -` 或管線手動測中文，可能是 shell 編碼問題；正式驗證請以 HTTP request、Swagger UI、前端快速新增或 `test_parse_endpoint_preserves_chinese_text` 為準。
 
 ## 啟動 API
 
@@ -151,6 +200,15 @@ http://127.0.0.1:8000/docs
     "expense::飲食": 0.01
   }
 }
+```
+
+`source` 可能值：
+
+```text
+model：主要分類器直接判斷。
+model_embedding：主要分類器與 embedding 相似樣本同意，並用 embedding 提升信心。
+embedding：主要分類器低信心且 embedding 有足夠強的相似樣本，使用 embedding 結果。
+user_preference：同一 user_id 的使用者偏好規則覆蓋結果。
 ```
 
 記帳軟體可以依 `needs_review` 決定是否自動帶入分類：

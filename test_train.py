@@ -64,6 +64,7 @@ class TrainScriptTests(unittest.TestCase):
         self.assertIn("FULL::今天早餐 吃 麥當勞", features)
         self.assertIn("WORD::今天早餐", features)
         self.assertIn("WORD::麥當勞", features)
+        self.assertNotIn("NGRAM::麥", features)
         self.assertIn("NGRAM::早餐", features)
         self.assertIn("NGRAM::麥當勞", features)
 
@@ -91,9 +92,34 @@ class TrainScriptTests(unittest.TestCase):
         self.assertEqual(checkpoint["label_to_id"], {"expense::飲食": 0, "expense::交通": 1, "income::薪資": 2})
         self.assertEqual(checkpoint["id_to_label"], {0: "expense::飲食", 1: "expense::交通", 2: "income::薪資"})
         self.assertIn("feature_config", checkpoint)
+        self.assertIn("embedding_index", checkpoint)
         self.assertIn("vocab", checkpoint)
         self.assertIn("word_to_id", checkpoint)
         self.assertIn("model_state_dict", checkpoint)
+
+    def test_embedding_neighbors_find_semantically_related_pet_text(self):
+        import train
+
+        rows = [
+            {"text": "貓咪用品", "type": "expense", "category": "寵物", "label": "expense::寵物"},
+            {"text": "貓玩具", "type": "expense", "category": "寵物", "label": "expense::寵物"},
+            {"text": "買外套", "type": "expense", "category": "治裝費", "label": "expense::治裝費"},
+        ]
+        embedding_index = train.build_embedding_index(rows)
+
+        neighbors = train.find_embedding_neighbors("買兩隻貓", embedding_index, limit=3)
+
+        self.assertEqual(neighbors[0]["label"], "expense::寵物")
+        self.assertGreater(neighbors[0]["similarity"], 0)
+
+    def test_embedding_features_ignore_amounts_and_relative_dates(self):
+        import train
+
+        features = train.extract_embedding_features("昨天吃飯300")
+
+        self.assertIn("EMBED::吃飯", features)
+        self.assertNotIn("EMBED::300", features)
+        self.assertFalse(any("昨天" in feature for feature in features))
 
     def test_format_prediction_marks_low_confidence_for_review(self):
         import train
@@ -324,6 +350,19 @@ class TrainScriptTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["modelLabel"], "expense::飲食")
         self.assertIn("confidence", result["items"][0])
         self.assertIn("needsReview", result["items"][0])
+
+    def test_parse_endpoint_preserves_chinese_text(self):
+        import main
+
+        result = main.parse(main.ParseRequest(text="今天吃飯100 搭公車20"))
+
+        self.assertEqual(result["text"], "今天吃飯100 搭公車20")
+        self.assertEqual(result["items"][0]["sourceText"], "今天吃飯100")
+        self.assertEqual(result["items"][0]["itemText"], "今天吃飯")
+        self.assertEqual(result["items"][0]["category"], "飲食")
+        self.assertEqual(result["items"][1]["sourceText"], "搭公車20")
+        self.assertEqual(result["items"][1]["itemText"], "搭公車")
+        self.assertEqual(result["items"][1]["category"], "交通")
 
 
 if __name__ == "__main__":

@@ -278,9 +278,9 @@ These rules keep training data and product behavior consistent:
 POST /feedback
 ```
 
-Use this endpoint when the user corrects a prediction.
+This endpoint is retained for standalone local tests and legacy tooling. The current accounting app integration should not call `/feedback` directly.
 
-For the current accounting app integration, `/feedback` is optional. The Worker currently records quick-add corrections in Supabase first and uses them for immediate per-user correction rules. Global training still happens offline through curated CSV updates.
+For production accounting app usage, the Worker records quick-add corrections in Supabase `ai_quick_add_feedback` only after the accounting transaction is created successfully. Immediate per-user correction rules and global training candidates come from Supabase, not from this API's local CSV feedback files. Global training still happens offline through curated CSV updates.
 
 ### Request
 
@@ -323,9 +323,9 @@ For the current accounting app integration, `/feedback` is optional. The Worker 
 }
 ```
 
-The API stores feedback in `feedback_data.csv`.
+For standalone local use, the API stores feedback in `feedback_data.csv`.
 
-If `user_id` is included, the API also upserts an exact-text preference in `user_preferences.csv`. On later predictions, the same `user_id` and normalized `text` will use that preference before returning the final category.
+If `user_id` is included, the API also upserts an exact-text preference in `user_preferences.csv`. On later local predictions, the same `user_id` and normalized `text` will use that preference before returning the final category.
 
 ## Review And Feedback
 

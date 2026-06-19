@@ -220,15 +220,23 @@ needs_review=true：顯示建議分類，請使用者確認
 
 ## 回饋修正資料
 
-如果使用者修正模型預測結果，記帳軟體可以呼叫：
+正式記帳軟體目前不直接呼叫本 API 的 `/feedback`。正式流程是：
+
+```text
+記帳 Worker -> 成功新增帳目 -> Supabase ai_quick_add_feedback -> 人工或批次審核 -> training_data.csv
+```
+
+這樣可以確保新增失敗、測試資料或低品質修正不會直接污染全域訓練資料。
+
+`POST /feedback` 只保留給本 API 專案的本機 standalone 測試或舊工具，不作為正式記帳軟體訓練入口：
 
 ```text
 POST /feedback
 ```
 
-API 會把修正資料附加寫入 `feedback_data.csv`，之後可用來擴充訓練資料。
+呼叫時，API 會把修正資料附加寫入本機 `feedback_data.csv`，之後可手動檢查並決定是否轉入 `training_data.csv`。
 
-如果 request 有帶 `user_id`，API 也會更新 `user_preferences.csv`。之後同一個 `user_id` 輸入相同文字時，會優先使用該使用者的偏好分類，並在 `/predict` 回傳：
+如果 request 有帶 `user_id`，API 也會更新本機 `user_preferences.csv`。之後同一個 `user_id` 輸入相同文字時，會優先使用該使用者的偏好分類，並在 `/predict` 回傳：
 
 ```text
 source=user_preference
@@ -236,7 +244,7 @@ source=user_preference
 
 這樣可以保留全域模型，同時讓不同使用者有自己的分類習慣。
 
-目前記帳軟體主線沒有直接呼叫本 API 的 `/feedback`；它會先把成功新增的快速新增結果寫入 Supabase `ai_quick_add_feedback`，由 Worker 即時套用個人修正規則。全域模型訓練仍透過人工或批次審核後更新 `training_data.csv`。
+全域模型訓練仍透過人工或批次審核後更新 `training_data.csv`，再執行 `python train.py` 與 `python evaluate.py`。
 
 ## 多筆快速輸入
 
